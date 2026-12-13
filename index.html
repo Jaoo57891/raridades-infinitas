@@ -18,7 +18,10 @@ h1{font-size:20px;margin:4px 0 12px;text-align:center}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
 .stats{display:grid;grid-template-columns:1fr 1fr 2.3fr;gap:8px;text-align:center}
 .stats b{display:block;font-size:18px}.stats span{font-size:12px;color:var(--mut)}
-.two{display:flex;gap:8px}.two>div{flex:1;min-width:0}.two>.sm{flex:.7;border-left:1px solid var(--bd);padding-left:8px}
+.two{display:flex;gap:8px}
+.ar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;font-size:14px}
+.ar button{flex:0 0 auto;min-width:0;padding:10px 14px;font-size:14px}
+input[type=number]{width:84px;padding:9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:15px}.two>div{flex:1;min-width:0}.two>.sm{flex:.7;border-left:1px solid var(--bd);padding-left:8px}
 .stats .sm b{font-size:14px}.stats .sm span{font-size:11px}
 #res{text-align:center;padding:22px 10px;min-height:150px;display:flex;flex-direction:column;justify-content:center;gap:6px}
 #rn{font-size:28px;font-weight:800;word-break:break-word}
@@ -56,6 +59,7 @@ textarea{width:100%;margin-top:8px;min-height:64px;background:var(--bg);color:va
 <div class="card">
  <h2>Ascensão</h2>
  <div class="row"><button id="asc" class="s">Ascender</button></div>
+ <div class="ar"><button class="s" id="aa">Auto: desligado</button><span>quando o ganho for ≥</span><input id="ap" type="number" min="1" step="1" value="100"><span>%</span></div>
  <p class="mut" id="ascinfo"></p>
 </div>
 <div class="card"><h2>Últimos giros</h2><div id="hist"></div></div>
@@ -71,7 +75,7 @@ textarea{width:100%;margin-top:8px;min-height:64px;background:var(--bg);color:va
 <script>
 const R=1.8,NAMES=["Comum","Incomum","Raro","Épico","Lendário","Mítico","Divino","Celestial","Cósmico","Estelar","Galáctico","Quântico","Eterno","Primordial","Abissal","Arcano","Etéreo","Supremo","Absoluto","Infinito","Transcendente","Onipotente","Místico","Sagrado"];
 const LS="raridades-inf-v1";
-let S={rolls:0,luck:1,best:-1,bestAll:-1,bonus:0,asc:0,hist:[]};
+let S={rolls:0,luck:1,best:-1,bestAll:-1,bonus:0,asc:0,autoAsc:false,autoPct:100,hist:[]};
 try{const d=JSON.parse(localStorage.getItem(LS)||"null");if(d)S=Object.assign(S,d)}catch(e){}
 S.bestAll=Math.max(S.bestAll,S.best);
 const $=id=>document.getElementById(id);
@@ -85,10 +89,14 @@ let listBest=null;
 function renderList(){const el=$("tiers"),b=S.best,lo=Math.max(0,b-25),hi=b<0?24:b+25;let me=null;el.textContent="";
  for(let k=hi;k>=lo;k--){const d=document.createElement("div");d.className="t"+(k===b?" me":"");const a=document.createElement("span");a.style.color=color(k);a.textContent="nº "+(k+1)+" · "+name(k)+(k===b?" ★":"");const o=document.createElement("span");o.textContent=oddsS(k)+" · +"+fmt(gain(k));d.append(a,o);el.append(d);if(k===b)me=d}
  if(me)el.scrollTop=me.offsetTop-80}
-const TICK=150,CAP=200000;let lastTick=0;
-function doRoll(){const[k,g]=rollCore();show(k,g);save()}
+const TICK=150,CAP=200000;let lastTick=0,autoAscN=0;
+function ascendCore(){S.bonus+=ascGain(S.luck);S.asc++;S.luck=1;S.rolls=0;S.best=-1;S.hist=[]}
+function setAA(on){S.autoAsc=on;$("aa").textContent=on?"Auto: ligado":"Auto: desligado";$("aa").classList.toggle("on",on);save()}
+$("aa").onclick=()=>setAA(!S.autoAsc);
+$("ap").onchange=()=>{const v=parseFloat($("ap").value);S.autoPct=v>0?v:100;$("ap").value=S.autoPct;save()};
+function doRoll(){const[k,g]=rollCore();show(k,g);if(autoAscN){$("away").textContent="Ascensão automática! Bônus total: +"+fmt(S.bonus*100)+"%";autoAscN=0}save()}
 function batch(n,tag){n=Math.min(n,CAP);const l0=S.luck;let bk=-1,last;for(let i=0;i<n;i++){last=rollCore();if(last[0]>bk)bk=last[0]}
- show(last[0],last[1]);$("away").textContent=tag+": +"+fmt(n)+" giros · melhor: "+name(bk)+" (nº "+(bk+1)+") · sorte ×"+fmt(l0)+" → ×"+fmt(S.luck);save()}
+ show(last[0],last[1]);$("away").textContent=tag+": +"+fmt(n)+" giros · melhor: "+name(bk)+" (nº "+(bk+1)+") · sorte ×"+fmt(l0)+" → ×"+fmt(S.luck)+(autoAscN?" · ascensões automáticas: "+autoAscN:"");autoAscN=0;save()}
 function tickAuto(){const n=Math.floor((Date.now()-lastTick)/TICK);if(n<1)return;lastTick+=n*TICK;if(n===1)doRoll();else batch(n,n>20?"Em segundo plano":"Giros recuperados")}
 function setAuto(on){clearInterval(timer);timer=null;if(on){lastTick=Date.now();timer=setInterval(tickAuto,100)}S.auto=on;$("auto").textContent=on?"Auto: ligado":"Auto: desligado";$("auto").classList.toggle("on",on);save()}
 function info(m){$("svinfo").textContent=m}
@@ -108,7 +116,7 @@ function rollCore(){
  S.luck=Math.min(S.luck+g,1e300);S.rolls++;
  if(k>S.best)S.best=k;if(k>S.bestAll)S.bestAll=k;
  S.hist.unshift([k,g]);S.hist.length=Math.min(S.hist.length,8);
- return[k,g];
+ if(S.autoAsc&&S.luck>=100&&ascGain(S.luck)*100>=(S.autoPct||100)){ascendCore();autoAscN++}return[k,g];
 }
 function show(k,g){
  const n=$("rn");n.textContent=name(k);n.style.color=color(k);
@@ -132,7 +140,7 @@ function render(){
   a.textContent=name(k);a.style.color=color(k);b.textContent="+"+fmt(g);b.style.color="var(--mut)";d.append(a,b);h.append(d)});
  const need=100,can=S.luck>=need;
  $("asc").disabled=!can;
- $("ascinfo").textContent="Ascensões: "+S.asc+" · Bônus de ganho: +"+fmt(S.bonus*100)+"%. "+(can?"Ascender agora dá +"+fmt(ascGain(S.luck)*100)+"%.":"Requer sorte ×"+need+" para liberar.");
+ $("ascinfo").textContent="Bônus de ganho: +"+fmt(S.bonus*100)+"%. "+(can?"Ascender agora dá +"+fmt(ascGain(S.luck)*100)+"%.":"Requer sorte ×"+need+" para liberar.");
 }
 $("roll").onclick=doRoll;
 let timer=null;
@@ -147,17 +155,18 @@ $("asc").onclick=()=>{
  S.bonus+=ascGain(S.luck);S.asc++;S.luck=1;S.rolls=0;S.best=-1;S.hist=[];save();
  $("rn").textContent="Ascensão concluída!";$("rn").style.color="var(--tx)";$("ro").textContent="";$("rg").textContent="";render();
 };
-function clean(d){const n=x=>typeof x==="number"&&isFinite(x);if(!d||!n(d.rolls)||!n(d.luck)||!n(d.best)||!n(d.bonus)||!n(d.asc)||d.luck<1)return null;return{bestAll:Math.max(n(d.bestAll)?Math.floor(d.bestAll):-1,Math.floor(d.best)),rolls:d.rolls,luck:Math.min(d.luck,1e300),best:Math.floor(d.best),bonus:Math.max(0,d.bonus),asc:Math.floor(d.asc),hist:Array.isArray(d.hist)?d.hist.filter(h=>Array.isArray(h)&&n(h[0])&&n(h[1])).slice(0,8):[]}}
+function clean(d){const n=x=>typeof x==="number"&&isFinite(x);if(!d||!n(d.rolls)||!n(d.luck)||!n(d.best)||!n(d.bonus)||!n(d.asc)||d.luck<1)return null;return{autoAsc:!!d.autoAsc,autoPct:n(d.autoPct)&&d.autoPct>0?d.autoPct:100,bestAll:Math.max(n(d.bestAll)?Math.floor(d.bestAll):-1,Math.floor(d.best)),rolls:d.rolls,luck:Math.min(d.luck,1e300),best:Math.floor(d.best),bonus:Math.max(0,d.bonus),asc:Math.floor(d.asc),hist:Array.isArray(d.hist)?d.hist.filter(h=>Array.isArray(h)&&n(h[0])&&n(h[1])).slice(0,8):[]}}
 $("sv").onclick=save;
 $("ex").onclick=()=>{$("code").value=btoa(JSON.stringify(S));info("Código gerado. Copie e guarde para restaurar em outro navegador ou dispositivo.")};
 $("im").onclick=()=>{try{const d=clean(JSON.parse(atob($("code").value.trim())));if(!d)throw 0;S=d;save();render();if(S.hist.length)show(S.hist[0][0],S.hist[0][1]);info("Save carregado com sucesso.")}catch(e){info("Código inválido.")}};
 $("rs").onclick=()=>{const b=$("rs");if(!b.dataset.c){b.dataset.c=1;b.textContent="Confirmar?";setTimeout(()=>{delete b.dataset.c;b.textContent="Apagar save"},3000);return}
- delete b.dataset.c;b.textContent="Apagar save";S={rolls:0,luck:1,best:-1,bestAll:-1,bonus:0,asc:0,hist:[]};try{localStorage.removeItem(LS)}catch(e){}
+ delete b.dataset.c;b.textContent="Apagar save";S={rolls:0,luck:1,best:-1,bestAll:-1,bonus:0,asc:0,autoAsc:false,autoPct:100,hist:[]};try{localStorage.removeItem(LS)}catch(e){}
  $("rn").textContent="Gire para começar";$("rn").style.color="var(--tx)";$("ro").textContent="";$("rg").textContent="";render();info("Save apagado.")};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)save();else if(timer)tickAuto()});
 window.addEventListener("beforeunload",save);
 render();
 if(S.hist.length)show(S.hist[0][0],S.hist[0][1]);
+$("ap").value=S.autoPct||100;$("aa").textContent=S.autoAsc?"Auto: ligado":"Auto: desligado";$("aa").classList.toggle("on",!!S.autoAsc);
 if(S.auto){const n=Math.floor((Date.now()-(S.last||Date.now()))/TICK);if(n>=2)batch(n,"Enquanto você esteve fora");setAuto(true)}
 </script>
 </body>
